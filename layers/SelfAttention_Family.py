@@ -374,74 +374,82 @@ class QuantumAttention(nn.Module):
                  output_attention=False, entanglement_factor=0.5):
         """
         QuantumAttention module with Variational Quantum Eigensolver (VQE) for attention score computation.
-
-        :param num_qubits: Number of qubits for the quantum circuit.
-        :param mask_flag: Boolean flag to indicate whether to use masking.
-        :param scale: Scaling factor for the attention scores.
-        :param attention_dropout: Dropout rate for attention probabilities.
-        :param output_attention: Boolean flag to return attention weights if True.
-        :param entanglement_factor: A scalar controlling the weight of the entanglement term.
         """
         super(QuantumAttention, self).__init__()
         self.num_qubits = num_qubits
-        self.dev = qml.device("default.qubit", wires=num_qubits)
-        self.scale = scale
         self.mask_flag = mask_flag
+        self.scale = scale
         self.output_attention = output_attention
         self.dropout = nn.Dropout(attention_dropout)
         self.entanglement_factor = entanglement_factor
 
+        # Initialize quantum device
+        self.dev = qml.device("default.qubit", wires=self.num_qubits)
+
+        # Trainable quantum parameters
+        self.q_params = nn.Parameter(torch.rand(self.num_qubits))
+
+        # Define QNode once with interface torch
+        self.qnode = qml.QNode(self.variational_circuit, self.dev, interface='torch', diff_method="backprop")
+
     def variational_circuit(self, params):
-        """Quantum circuit for attention score calculation using a VQE approach."""
+        """Quantum circuit for attention score calculation using VQE."""
+        # Encode trainable parameters
         for i in range(self.num_qubits):
             qml.RY(params[i], wires=i)
-
-        # Entanglement using CNOT gates
+       
+        # Entangle qubits
         for i in range(self.num_qubits - 1):
             qml.CNOT(wires=[i, i + 1])
-       
-        return qml.expval(qml.PauliZ(0))  # Expectation value as attention score
-   
+
+        return qml.expval(qml.PauliZ(0))  # Scalar output
+
     def compute_quantum_attention(self, x):
-        """Computes attention scores using a quantum variational circuit."""
-        params = torch.rand(self.num_qubits, requires_grad=True)  # Random initialization
-        qnode = qml.QNode(self.variational_circuit, self.dev, interface='torch')
-        return qnode(params)
+        """
+        Computes quantum attention score.
+        Currently uses a single scalar output from the circuit,
+        optionally you could expand this to multiple outputs per head.
+        """
+        # This can be modified to use encoded input `x` if desired
+        return self.qnode(self.q_params)
 
     def forward(self, queries, keys, values, attn_mask=None):
         """
         Forward pass for the Quantum Attention using VQE.
 
-        :param queries: Query tensor of shape (B, L, H, E)
-        :param keys: Key tensor of shape (B, S, H, D)
-        :param values: Value tensor of shape (B, S, H, D)
-        :param attn_mask: Mask to apply attention to certain locations
-        :return: The computed attention output and optionally the attention weights
+        :param queries: (B, L, H, E)
+        :param keys:    (B, S, H, D)
+        :param values:  (B, S, H, D)
+        :param attn_mask: optional attention mask
+        :return: (attention output, optional attention weights)
         """
         B, L, H, E = queries.shape
         _, S, _, D = values.shape
         scale = self.scale or 1. / sqrt(E)
 
-        # Quantum-based attention score calculation
-        superposition_scores = torch.einsum("blhe,bshe->bhls", queries, keys)
-        quantum_scores = self.compute_quantum_attention(superposition_scores)
-       
-        entanglement_scores = torch.einsum("blhd,bshe->bhls", values, keys)
-        scores = quantum_scores + self.entanglement_factor * entanglement_scores
+        # Classical attention (dot product similarity)
+        classical_scores = torch.einsum("blhe,bshe->bhls", queries, keys)
 
-        # Apply mask (if any)
+        # Quantum attention: compute one score per batch-head (you can expand this)
+        quantum_score = self.compute_quantum_attention(classical_scores).to(queries.device)
+        quantum_score = quantum_score.expand(B, H, L, S)  # broadcast
+
+        # Entanglement term (optional)
+        entanglement_scores = torch.einsum("blhd,bshe->bhls", values, keys)
+
+        # Combine scores
+        scores = quantum_score + self.entanglement_factor * entanglement_scores
+
+        # Apply mask
         if self.mask_flag:
             if attn_mask is None:
-                attn_mask = torch.triu(torch.ones(L, L), diagonal=1).bool().to(queries.device)
-            scores.masked_fill_(attn_mask, -float('inf'))
+                attn_mask = torch.triu(torch.ones(L, S), diagonal=1).bool().to(queries.device)
+            scores.masked_fill_(attn_mask.unsqueeze(0).unsqueeze(0), -float('inf'))
 
-        # Normalize scores using softmax
+        # Softmax normalization and dropout
         A = self.dropout(F.softmax(scale * scores, dim=-1))
 
-        # Compute the weighted sum of values
+        # Weighted sum of values
         V = torch.einsum("bhls,bshd->blhd", A, values)
 
-        if self.output_attention:
-            return V.contiguous(), A
-        else:
-            return V.contiguous(), None
+        return (V.contiguous(), A) if self.output_attention else (V.contiguous(), None)
