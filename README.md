@@ -4,6 +4,8 @@ QCAAPatchTF is a quantum-classical hybrid attention module embedded into an adva
 
 We provide a neat code base to evaluate advanced deep time series models or develop your model, which covers five mainstream tasks: **long- and short-term forecasting, anomaly detection, and classification.**
 
+https://arxiv.org/pdf/2504.00068
+
 # Time Series Library (TSLib)
 TSLib is an open-source library for deep learning researchers, especially for deep time series analysis.
 
