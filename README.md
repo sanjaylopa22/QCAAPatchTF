@@ -56,11 +56,9 @@ python -u run.py --task_name long_term_forecast --is_training 1 --root_path ./da
   --seq_len 96 --label_len 48 --pred_len 96 --e_layers 2 --d_layers 1 --factor 3 --enc_in 8 --dec_in 8 --c_out 8 \
   --des smoke --itr 1 --train_epochs 1 --use_quantum_attention 1 --track_qcsa_stats 1 --skip_if_done 0
   
-
 # classification, anomaly, M4
 TASK=classification ONLY=Heartbeat MODELS=QCAAPatchTF SEEDS=2021 EXTRA_ARGS="--train_epochs 1" bash scripts/run_other_tasks.sh
 TASK=anomaly        ONLY=PSM       MODELS=QCAAPatchTF SEEDS=2021 EXTRA_ARGS="--train_epochs 1" bash scripts/run_other_tasks.sh
-TASK=m4             ONLY=Yearly    MODELS=QCAAPatchTF SEEDS=2021 EXTRA_ARGS="--train_epochs 1" bash scripts/run_other_tasks.sh
 
 # PEMS (check memory with `nvidia-smi` while it runs), then Traffic
 SUITE=pems ONLY=PEMS07 PRED_LENS=48 MODELS=QCAAPatchTF SEEDS=2021 EXTRA_ARGS="--train_epochs 1" bash scripts/run_main_seeds.sh
@@ -81,25 +79,20 @@ SUITE=pems MODELS="QCAAPatchTF PatchTST iTransformer DLinear" bash scripts/run_m
 SUITE=long MODELS="QCAAPatchTF Autoformer Informer Nonstationary_Transformer Reformer Crossformer ETSformer FEDformer" bash scripts/run_main_seeds.sh   
 SUITE=pems MODELS="QCAAPatchTF Crossformer EDformer" bash scripts/run_main_seeds.sh
 
-
 python aggregate_seeds.py --compare QCSA-OptPatch:PatchTST QCSA-OptPatch:iTransformer QCSA-OptPatch:DLinear QCSA-OptPatch:TimesNet --out seed_summary_main
 
 python aggregate_seeds.py --compare QCSA-OptPatch:Autoformer QCSA-OptPatch:Informer QCSA-OptPatch:Nonstationary_Transformer QCSA-OptPatch:Reformer QCSA-OptPatch:Crossformer --out seed_summary_main
 
 python rank_summary.py --mean-std seed_summary_main/mean_std.csv --target QCSA-OptPatch  
 
-
 TASK=classification MODELS="QCAAPatchTF PatchTST iTransformer DLinear Autoformer Informer Reformer FEDformer Crossformer Transformer" bash scripts/run_other_tasks.sh                                              
 python aggregate_other_tasks.py --task classification --baseline QCSA-OptPatch
 
 TASK=anomaly MODELS="QCAAPatchTF PatchTST iTransformer DLinear Informer Crossformer Transformer" bash scripts/run_other_tasks.sh                                               
 python aggregate_other_tasks.py --task anomaly --baseline QCSA-OptPatch
-python make_anomaly_table.py --mean-std seed_summary_other/anomaly_mean_std.csv --out table_anomaly.tex       # point-adjusted AND raw F1
-
-# TASK=m4 MODELS="QCAAPatchTF iTransformer Reformer Nonstationary_Transformer Informer Autoformer Crossformer EDformer" bash scripts/run_other_tasks.sh     
+python make_anomaly_table.py --mean-std seed_summary_other/anomaly_mean_std.csv --out table_anomaly.tex       # point-adjusted AND raw F1   
   
 python benchmark_runtime.py --num_qubits 4 6 8 --baselines PatchTST iTransformer DLinear
-
 
 ----------------------------------------------------------------------------------------------------------------
 
@@ -108,7 +101,6 @@ ONLY="ETTh1 ETTh2 Exchange" PRED_LENS="96 336" SEEDS="2021 2022 2023" WOPT_PL=8 
 
 python aggregate_seeds.py --results ./results --out seed_summary_ablation --horizons 96 336 --seeds 2021 2022 2023
 python make_ablation_table.py --mean-std seed_summary_ablation/mean_std.csv --datasets ETTm2 ETTh1 ETTh2 Exchange --out table_ablation.tex
-
 
 Develop your own model.
 Add the model file to the folder ./models. You can follow the ./models/Transformer.py.
