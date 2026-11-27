@@ -3,16 +3,15 @@ import os
 import torch
 from exp.exp_long_term_forecasting import Exp_Long_Term_Forecast
 from exp.exp_short_term_forecasting import Exp_Short_Term_Forecast
+from exp.exp_imputation import Exp_Imputation
+from exp.exp_anomaly_detection import Exp_Anomaly_Detection
+from exp.exp_classification import Exp_Classification
 from utils.print_args import print_args
+from utils.qcsa_logging import dump_run_config, collect_qcsa_stats, reset_qcsa_stats, dump_qcsa_stats
 import random
 import numpy as np
 
 if __name__ == '__main__':
-    fix_seed = 2021
-    random.seed(fix_seed)
-    torch.manual_seed(fix_seed)
-    np.random.seed(fix_seed)
-
     parser = argparse.ArgumentParser(description='TimesNet')
 
     # basic config
@@ -95,10 +94,31 @@ if __name__ == '__main__':
                         help='QCAAPatchTF: number of qubits in the QCSA variational circuit')
     parser.add_argument('--num_quantum_var_layers', type=int, default=2,
                         help='QCAAPatchTF: number of trainable RY+CNOT variational layers in the QCSA circuit')
-    parser.add_argument('--entanglement_factor', type=float, default=0.5,
-                        help='QCAAPatchTF: weight (lambda) of the quantum score term relative to the classical term')
+    parser.add_argument('--quantum_weight', type=float, default=0.5,
+                        help='QCAAPatchTF: lambda, weight of the quantum score term relative to the classical term '
+                             '(formerly --entanglement_factor; it does not control entanglement, the CNOT gates do)')
+    parser.add_argument('--learnable_lambda', type=int, default=0,
+                        help='QCAAPatchTF: 1 to make lambda a trainable scalar (initialised at --quantum_weight)')
+    parser.add_argument('--share_qk_circuit', type=int, default=1,
+                        help='QCAAPatchTF: 1 = query and key branches share circuit weights theta; 0 = separate theta for keys')
+    parser.add_argument('--qcsa_layers', type=str, default='even', choices=['even', 'odd', 'all', 'first', 'last'],
+                        help='QCAAPatchTF: which 0-indexed encoder layers use QCSA (even = layers 0,2,4,...)')
+    parser.add_argument('--track_qcsa_stats', type=int, default=0,
+                        help='QCAAPatchTF: 1 to record |lambda*S_q|/|S_c| magnitudes (writes results/<setting>/qcsa_stats.json)')
+    parser.add_argument('--skip_if_done', type=int, default=0,
+                        help='1 = skip a run whose results/<setting>/DONE marker exists (resume after a crash); the marker is written after test()')
+    parser.add_argument('--quantum_checkpoint', type=int, default=0,
+                        help='QCAAPatchTF: 1 = activation checkpointing of the circuit (use for num_qubits >= 8 if memory-bound)')
+    parser.add_argument('--num_patches', type=int, default=6,
+                        help='QCAAPatchTF: number of patches used to derive patch_len = floor(seq_len/num_patches)')
+    parser.add_argument('--patch_stride_override', type=int, default=-1,
+                        help='QCAAPatchTF: fixed stride; -1 (default) uses patch_len // 2')
     parser.add_argument('--share_quantum_circuit_across_heads', type=int, default=1,
                         help='QCAAPatchTF: 1 for one shared circuit across attention heads, 0 for independent trainable circuits per head')
+    parser.add_argument('--quantum_backend', type=str, default='torch', choices=['torch', 'pennylane'],
+                        help="QCAAPatchTF: 'torch' = exact real-valued statevector simulation (GPU-safe, default); 'pennylane' = PennyLane QNode")
+    parser.add_argument('--quantum_score_type', type=str, default='quantum', choices=['quantum', 'cosine', 'mlp'],
+                        help="QCAAPatchTF: second-score feature map: 'quantum' (PQC), or classical controls 'cosine' / 'mlp' (R1 MC2)")
     parser.add_argument('--patch_len_override', type=int, default=-1,
                         help='QCAAPatchTF: fixed patch length for the WOptPatch ablation; -1 (default) uses the optimized patch length')
 
@@ -135,7 +155,9 @@ if __name__ == '__main__':
     
     # Augmentation
     parser.add_argument('--augmentation_ratio', type=int, default=0, help="How many times to augment")
-    parser.add_argument('--seed', type=int, default=2, help="Randomization seed")
+    parser.add_argument('--seed', type=int, default=2, help="Randomization seed (augmentation only)")
+    parser.add_argument('--global_seed', type=int, default=2021,
+                        help='seed for python/numpy/torch RNGs (model init, data shuffling, dropout); vary this for multi-seed runs')
     parser.add_argument('--jitter', default=False, action="store_true", help="Jitter preset augmentation")
     parser.add_argument('--scaling', default=False, action="store_true", help="Scaling preset augmentation")
     parser.add_argument('--permutation', default=False, action="store_true", help="Equal Length Permutation preset augmentation")
@@ -154,9 +176,16 @@ if __name__ == '__main__':
     parser.add_argument('--extra_tag', type=str, default="", help="Anything extra")
 
     args = parser.parse_args()
+
+    # seed AFTER parsing so --global_seed actually controls the run (previously hardcoded to 2021 before parsing)
+    random.seed(args.global_seed)
+    np.random.seed(args.global_seed)
+    torch.manual_seed(args.global_seed)
+    torch.cuda.manual_seed_all(args.global_seed)
     # args.use_gpu = True if torch.cuda.is_available() and args.use_gpu else False
     args.use_gpu = True if torch.cuda.is_available() else False
     args.patch_len_override = None if args.patch_len_override < 0 else args.patch_len_override
+    args.patch_stride_override = None if args.patch_stride_override < 0 else args.patch_stride_override
 
     print(torch.cuda.is_available())
 
@@ -168,13 +197,26 @@ if __name__ == '__main__':
 
     print('Args in experiment:')
     print_args(args)
+    print('QCAAPatchTF flags: use_quantum_attention={} use_quantum_term={} use_classical_term={} use_entanglement={} '
+          'quantum_score_type={} quantum_backend={} num_qubits={} L_v={} lambda={} learnable_lambda={} qcsa_layers={} '
+          'num_patches={} patch_len_override={} patch_stride_override={} share_qk={} global_seed={}'.format(
+              args.use_quantum_attention, args.use_quantum_term, args.use_classical_term, args.use_entanglement,
+              args.quantum_score_type, args.quantum_backend, args.num_qubits, args.num_quantum_var_layers,
+              args.quantum_weight, args.learnable_lambda, args.qcsa_layers, args.num_patches,
+              args.patch_len_override, args.patch_stride_override, args.share_qk_circuit, args.global_seed))
 
     if args.task_name == 'long_term_forecast':
         Exp = Exp_Long_Term_Forecast
     elif args.task_name == 'short_term_forecast':
         Exp = Exp_Short_Term_Forecast
+    elif args.task_name == 'imputation':
+        Exp = Exp_Imputation
+    elif args.task_name == 'anomaly_detection':
+        Exp = Exp_Anomaly_Detection
+    elif args.task_name == 'classification':
+        Exp = Exp_Classification
     else:
-        Exp = Exp_Long_Term_Forecast
+        raise ValueError('unknown --task_name: {}'.format(args.task_name))
 
     if args.is_training:
         for ii in range(args.itr):
@@ -201,11 +243,22 @@ if __name__ == '__main__':
                 args.distil,
                 args.des, ii)
 
+            dump_run_config(args, exp.model, setting)
+            done_flag = os.path.join('./results', setting, 'DONE')
+            if args.skip_if_done and os.path.exists(done_flag):
+                print('>>>>>>> already finished, skipping: {}'.format(setting))
+                continue
+
             print('>>>>>>>start training : {}>>>>>>>>>>>>>>>>>>>>>>>>>>'.format(setting))
             exp.train(setting)
+            train_stats = collect_qcsa_stats(exp.model, 'train')   # training-mode forward passes only
+            reset_qcsa_stats(exp.model)
 
             print('>>>>>>>testing : {}<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<<'.format(setting))
             exp.test(setting)
+            if args.track_qcsa_stats:
+                dump_qcsa_stats(setting, train_stats, collect_qcsa_stats(exp.model, 'eval'))
+            open(done_flag, 'w').write('finished\n')   # marker: only written after train AND test completed
             torch.cuda.empty_cache()
     else:
         ii = 0
