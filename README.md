@@ -40,7 +40,6 @@ bash ./scripts/anomaly_detection/PSM/QCAAPatchTF.sh
 bash ./scripts/classification/QCAAPatchTF.sh
 
 # Additional requirements for the QCSA code (on top of Time-Series-Library's own requirements).
-# Tested with: torch 2.15 (CPU), pennylane 0.45.1, numpy 2.x, scipy 1.x on Python 3.12.
 
 pip install -r requirements_qcsa.txt
 
