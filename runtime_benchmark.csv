@@ -1,0 +1,6 @@
+variant,n_params,train_ms_per_iter,infer_ms_per_batch,train_vs_FA_only
+QCAAPatchTF FA-only (quantum term off),71712,4.0,0.8,1.00x
+QCAAPatchTF QCSA n_q=4 (torch statevector),71872,16.0,3.4,4.02x
+QCAAPatchTF QCSA n_q=6 (torch statevector),71952,80.2,4.6,20.13x
+QCAAPatchTF QCSA n_q=8 (torch statevector),72032,468.6,5.9,117.60x
+QCAAPatchTF classical bounded-MLP control,71884,4.0,0.9,1.00x
