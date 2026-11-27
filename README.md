@@ -46,8 +46,8 @@ pip install -r requirements_qcsa.txt
 bash run_pipeline.sh preflight        # files, models, datasets, tests, 1-epoch smoke run
 bash run_pipeline.sh pilot 
 
-python enable_qcsa_in_scripts.py $(find scripts -name "QCAAPatchTF*.sh")
-python enable_qcsa_in_scripts.py --apply --fix-epochs $(find scripts -name "QCAAPatchTF*.sh")
+python enable_qcsa_in_scripts.py 
+python enable_qcsa_in_scripts.py --apply --fix-epochs
 git diff scripts/
 
 python -u run.py --task_name long_term_forecast --is_training 1 --root_path ./dataset/exchange_rate/ \
