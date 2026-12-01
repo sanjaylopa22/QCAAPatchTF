@@ -92,5 +92,8 @@ python aggregate_other_tasks.py --task anomaly --anomaly-ratio 2
 python aggregate_other_tasks.py --task anomaly --anomaly-ratio 3
 python make_ratio_table_hyper.py --dir seed_summary_other --out table_anomaly_ratio.tex
 
-
+# Classification
+bash scripts/run_cls_sweep_hyper.sh
+python aggregate_other_tasks.py --task classification --baseline QCSA-OptPatch --out seed_summary_cls_sweep
+python make_cls_sweep_table_hyper.py --mean-std seed_summary_cls_sweep/classification_mean_std.csv --out table_cls_sensitivity.tex
 
