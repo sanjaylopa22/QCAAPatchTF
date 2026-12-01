@@ -73,4 +73,24 @@ ONLY="ETTh1 ETTh2 Exchange" PRED_LENS="96 336" SEEDS="2021 2022 2023" WOPT_PL=8 
 python aggregate_seeds.py --results ./results --out seed_summary_ablation --horizons 96 336 --seeds 2021 2022 2023
 python make_ablation_table.py --mean-std seed_summary_ablation/mean_std.csv --datasets ETTm2 ETTh1 ETTh2 Exchange --out table_ablation.tex
 
+--------------------------------------------------------------------------
+
+Hyperparameters Sensitivity:
+
+# learning rate (PEMS04, PEMS08; 18 runs; the 1e-4 reference is your existing QCSA-OptPatch runs)
+bash scripts/run_lr_sweep.sh
+python aggregate_seeds.py --horizons 48 --seeds 2021 2022 2023 --configs QCSA-OptPatch QCSA-LR5e-4 QCSA-LR1e-3 QCSA-LR3e-3 --common-seeds --vs-baseline QCSA-OptPatch
+python make_lr_table_hyper.py --mean-std seed_summary_lr/mean_std.csv --out table_lr_sensitivity.tex
+
+# QCSA hyperparameters (25 configs, 300 runs by default; reduce with ONLY and SEEDS)
+bash scripts/run_sweeps.sh
+
+# anomaly ratio: test-only on the saved checkpoints
+TASK=anomaly MODELS="QCAAPatchTF" ONLY="SMD SMAP PSM" SKIP_DONE=0 EXTRA_ARGS="--is_training 0 --anomaly_ratio 2" bash scripts/run_other_tasks.sh
+python aggregate_other_tasks.py --task anomaly --anomaly-ratio 1
+python aggregate_other_tasks.py --task anomaly --anomaly-ratio 2
+python aggregate_other_tasks.py --task anomaly --anomaly-ratio 3
+python make_ratio_table_hyper.py --dir seed_summary_other --out table_anomaly_ratio.tex
+
+
 
