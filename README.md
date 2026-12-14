@@ -90,6 +90,8 @@ python aggregate_other_tasks.py --task classification --baseline QCSA-OptPatch
 TASK=anomaly MODELS="QCAAPatchTF PatchTST iTransformer DLinear Informer Crossformer Transformer" bash scripts/run_other_tasks.sh                                               
 python aggregate_other_tasks.py --task anomaly --baseline QCSA-OptPatch
 python make_anomaly_table.py --mean-std seed_summary_other/anomaly_mean_std.csv --out table_anomaly.tex       # point-adjusted AND raw F1   
+
+TASK=m4 MODELS="QCAAPatchTF iTransformer Reformer Nonstationary_Transformer Informer Autoformer Crossformer EDformer" bash scripts/run_other_tasks.sh 
   
 python benchmark_runtime.py --num_qubits 4 6 8 --baselines PatchTST iTransformer DLinear
 
